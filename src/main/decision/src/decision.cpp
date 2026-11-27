@@ -349,7 +349,8 @@ void DecisionNode::processRadarMarkData()
     {
         if (i == base_id + 4) continue; // skip inf5
         radar_msgs::msg::AerialCounteredCmd cmd;
-        cmd.aerial_countered = latest_radar_mark_data_.aerial_countered;
+        // 无人机已从规则中移除：反制状态保留字段，但固定发 0。
+        cmd.aerial_countered = 0;
         cmd.receiver_id = i;
         aerial_countered_queue_.push_back(cmd);
     }
@@ -389,15 +390,18 @@ void DecisionNode::CarsCallback(const radar_msgs::msg::Cars::ConstPtr &msg)
         *(p + id * 2 + 1) = 100 * car.y;
     }
 
-    map_robot_data_pc_ref_.opponent_aerial_position_x = msg->opponent_aerial_position_x;
-    map_robot_data_pc_ref_.opponent_aerial_position_y = msg->opponent_aerial_position_y;
-    map_robot_data_pc_ref_.ally_aerial_position_x = msg->ally_aerial_position_x;
-    map_robot_data_pc_ref_.ally_aerial_position_y = msg->ally_aerial_position_y;
-
     // 有信息波时，用信息波对手位置覆盖跟踪结果
     if (has_em) {
         memcpy(&map_robot_data_pc_ref_.opponent_hero_position_x, em_opponent, sizeof(em_opponent));
     }
+
+    // 无人机已从规则中移除：0x0305 的 aerial 字段是保留位，统一置 0。
+    // 放在信息波恢复之后，避免把上一帧/信息波里的旧 aerial 值带回来；
+    // 同时也覆盖 class_id 4/10 被写进 aerial 槽的情况。
+    map_robot_data_pc_ref_.opponent_aerial_position_x = 0;
+    map_robot_data_pc_ref_.opponent_aerial_position_y = 0;
+    map_robot_data_pc_ref_.ally_aerial_position_x = 0;
+    map_robot_data_pc_ref_.ally_aerial_position_y = 0;
 
     has_map_robot_data_ = true;
 
@@ -413,8 +417,8 @@ void DecisionNode::CarsCallback(const radar_msgs::msg::Cars::ConstPtr &msg)
         radar_pos_cmd.infantry3_y = map_robot_data_pc_ref_.opponent_infantry_3_position_y;
         radar_pos_cmd.infantry4_x = map_robot_data_pc_ref_.opponent_infantry_4_position_x;
         radar_pos_cmd.infantry4_y = map_robot_data_pc_ref_.opponent_infantry_4_position_y;
-        radar_pos_cmd.aerial_x = map_robot_data_pc_ref_.opponent_aerial_position_x;
-        radar_pos_cmd.aerial_y = map_robot_data_pc_ref_.opponent_aerial_position_y;
+        radar_pos_cmd.aerial_x = 0;
+        radar_pos_cmd.aerial_y = 0;
         radar_pos_cmd.sentry_x = map_robot_data_pc_ref_.opponent_sentry_position_x;
         radar_pos_cmd.sentry_y = map_robot_data_pc_ref_.opponent_sentry_position_y;
         sentry_position_queue_.push_back(radar_pos_cmd);
@@ -485,8 +489,9 @@ void DecisionNode::robotPositionCallback(const radar_parse_em_wave::msg::RadarPa
     map_robot_data_pc_ref_.opponent_infantry_3_position_y = static_cast<uint16_t>(msg->infantry3_y);
     map_robot_data_pc_ref_.opponent_infantry_4_position_x = static_cast<uint16_t>(msg->infantry4_x);
     map_robot_data_pc_ref_.opponent_infantry_4_position_y = static_cast<uint16_t>(msg->infantry4_y);
-    map_robot_data_pc_ref_.opponent_aerial_position_x = static_cast<uint16_t>(msg->aerial_x);
-    map_robot_data_pc_ref_.opponent_aerial_position_y = static_cast<uint16_t>(msg->aerial_y);
+    // 无人机已从规则中移除：信息波里的 aerial 位置是保留位，不使用。
+    map_robot_data_pc_ref_.opponent_aerial_position_x = 0;
+    map_robot_data_pc_ref_.opponent_aerial_position_y = 0;
     map_robot_data_pc_ref_.opponent_sentry_position_x = static_cast<uint16_t>(msg->sentry_x);
     map_robot_data_pc_ref_.opponent_sentry_position_y = static_cast<uint16_t>(msg->sentry_y);
 
@@ -501,8 +506,9 @@ void DecisionNode::robotPositionCallback(const radar_parse_em_wave::msg::RadarPa
     sentry_pos_cmd.infantry3_y = msg->infantry3_y;
     sentry_pos_cmd.infantry4_x = msg->infantry4_x;
     sentry_pos_cmd.infantry4_y = msg->infantry4_y;
-    sentry_pos_cmd.aerial_x = msg->aerial_x;
-    sentry_pos_cmd.aerial_y = msg->aerial_y;
+    // 无人机已从规则中移除：0x0211 的 aerial 字段保留，固定发 0。
+    sentry_pos_cmd.aerial_x = 0;
+    sentry_pos_cmd.aerial_y = 0;
     sentry_pos_cmd.sentry_x = msg->sentry_x;
     sentry_pos_cmd.sentry_y = msg->sentry_y;
     sentry_position_queue_.push_back(sentry_pos_cmd);
@@ -605,7 +611,7 @@ void DecisionNode::buildCombinedData()
         base.hero_ammo = latest_ammo_data_.hero_ammo;
         base.infantry3_ammo = latest_ammo_data_.infantry3_ammo;
         base.infantry4_ammo = latest_ammo_data_.infantry4_ammo;
-        base.aerial_ammo = latest_ammo_data_.aerial_ammo;
+        // 无人机已从规则中移除：0x0212 的 aerial_ammo 是保留位，保持 0xFFFF。
         base.sentry_ammo = latest_ammo_data_.sentry_ammo;
     }
 

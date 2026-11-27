@@ -26,8 +26,8 @@ PointcloudLocater::PointcloudLocater()
     tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
-    // 订阅 cluster 输出的 CarsAndDrones
-    clustered_sub_ = this->create_subscription<radar_msgs::msg::CarsAndDrones>(
+    // 订阅 cluster 输出的一簇一个点的车点云
+    clustered_sub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
         "/livox/clustered_lidar", 10,
         std::bind(&PointcloudLocater::clustered_callback, this, std::placeholders::_1));
     bbox_subscription_ = this->create_subscription<radar_msgs::msg::CarBbox>(
@@ -35,10 +35,9 @@ PointcloudLocater::PointcloudLocater()
     publisher_ = this->create_publisher<radar_msgs::msg::Cars>("/map_both_data_pc", 10);
 }
 
-void PointcloudLocater::clustered_callback(const radar_msgs::msg::CarsAndDrones::SharedPtr msg)
+void PointcloudLocater::clustered_callback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
 {
-    process_cars(msg->cars_cloud);
-    process_drones(msg->drones_cloud);
+    process_cars(*msg);
     publish_combined();
 }
 
@@ -71,71 +70,6 @@ void PointcloudLocater::process_cars(const sensor_msgs::msg::PointCloud2 &cloud)
     catch (tf2::TransformException &ex)
     {
         RCLCPP_ERROR(this->get_logger(), "Could not transform: %s", ex.what());
-    }
-}
-
-void PointcloudLocater::process_drones(const sensor_msgs::msg::PointCloud2 &cloud)
-{
-    pcl::PointCloud<pcl::PointXYZ> pcl_cloud;
-    pcl::fromROSMsg(cloud, pcl_cloud);
-
-    // 在 lidar_frame 下按 y 符号分组，每组取 |y| 最大的点
-    const pcl::PointXYZ *best_ally = nullptr;     // y > 0，己方
-    const pcl::PointXYZ *best_opponent = nullptr; // y < 0，敌方
-
-    for (const auto& point : pcl_cloud.points) {
-        if (point.y > 0) {
-            if (!best_ally || point.y > best_ally->y) {
-                best_ally = &point;
-            }
-        } else {
-            if (!best_opponent || point.y < best_opponent->y) {
-                best_opponent = &point;
-            }
-        }
-    }
-
-    std::vector<radar_msgs::msg::Car> new_drone_cars;
-    uint16_t ally_x = 0, ally_y = 0;
-    uint16_t opponent_x = 0, opponent_y = 0;
-
-    try {
-        auto transform_L2M = tf_buffer_->lookupTransform(
-            "map", "lidar_frame", tf2::TimePointZero);
-
-        if (best_ally) {
-            geometry_msgs::msg::PointStamped pt_lidar, pt_map;
-            pt_lidar.header.frame_id = "lidar_frame";
-            pt_lidar.point.x = best_ally->x;
-            pt_lidar.point.y = best_ally->y;
-            pt_lidar.point.z = best_ally->z;
-            tf2::doTransform(pt_lidar, pt_map, transform_L2M);
-            ally_x = static_cast<uint16_t>(std::round(100 * pt_map.point.x));
-            ally_y = static_cast<uint16_t>(std::round(100 * pt_map.point.y));
-        }
-
-        if (best_opponent) {
-            geometry_msgs::msg::PointStamped pt_lidar, pt_map;
-            pt_lidar.header.frame_id = "lidar_frame";
-            pt_lidar.point.x = best_opponent->x;
-            pt_lidar.point.y = best_opponent->y;
-            pt_lidar.point.z = best_opponent->z;
-            tf2::doTransform(pt_lidar, pt_map, transform_L2M);
-            opponent_x = static_cast<uint16_t>(std::round(100 * pt_map.point.x));
-            opponent_y = static_cast<uint16_t>(std::round(100 * pt_map.point.y));
-        }
-    } catch (tf2::TransformException &ex) {
-        RCLCPP_ERROR(this->get_logger(), "Drone transform error: %s", ex.what());
-        return;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(mtx_);
-        latest_drone_cars_ = std::move(new_drone_cars);
-        ally_aerial_x_ = ally_x;
-        ally_aerial_y_ = ally_y;
-        opponent_aerial_x_ = opponent_x;
-        opponent_aerial_y_ = opponent_y;
     }
 }
 
@@ -270,7 +204,6 @@ std::vector<CarPoint> PointcloudLocater::pointclouds_to_image(const pcl::PointCl
                     car_point.car_confidence = best_bbox->car_confidence;
                 }
                 car_points.push_back(car_point);
-                std::cout << "point tryouts for locate: " << reprojected_points[i].x << "," << reprojected_points[i].y << std::endl;
                 int colorValue = cv::saturate_cast<int>(obj_points_features[i] / max_distance_ * 255); // 从 0 到 255; // 从 0 到 255
                 try {
                     cv::circle(img, reprojected_points[i], 10, cv::Scalar(255 - colorValue / 2, 127 + colorValue / 2, 127 + colorValue / 2), -1);
@@ -408,12 +341,11 @@ void PointcloudLocater::publish_combined()
         std::lock_guard<std::mutex> lock(mtx_);
         combined_msg.cars.insert(combined_msg.cars.end(),
                                  latest_ground_cars_.begin(), latest_ground_cars_.end());
-        combined_msg.cars.insert(combined_msg.cars.end(),
-                                 latest_drone_cars_.begin(), latest_drone_cars_.end());
-        combined_msg.ally_aerial_position_x = ally_aerial_x_;
-        combined_msg.ally_aerial_position_y = ally_aerial_y_;
-        combined_msg.opponent_aerial_position_x = opponent_aerial_x_;
-        combined_msg.opponent_aerial_position_y = opponent_aerial_y_;
+        // 无人机已从规则中移除：aerial 字段保留，但统一发 0。
+        combined_msg.ally_aerial_position_x = 0;
+        combined_msg.ally_aerial_position_y = 0;
+        combined_msg.opponent_aerial_position_x = 0;
+        combined_msg.opponent_aerial_position_y = 0;
     }
 
     publisher_->publish(combined_msg);

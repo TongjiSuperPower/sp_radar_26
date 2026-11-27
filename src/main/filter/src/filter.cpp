@@ -1,6 +1,5 @@
 #include <rclcpp/rclcpp.hpp>
-// #include <sensor_msgs/msg/point_cloud2.hpp>
-#include <radar_msgs/msg/cars_and_drones.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <pcl/point_types.h>
 #include <pcl/io/pcd_io.h>
 #include <pcl/filters/voxel_grid.h>
@@ -50,7 +49,7 @@ public:
             std::bind(&PCDPointCloudFilterNode::pointCloudCallback, this, std::placeholders::_1)); //get the message into callback
 
         // 发布过滤后的点云
-        publisher_ = create_publisher<radar_msgs::msg::CarsAndDrones>("/livox/filtered_lidar", 10);
+        publisher_ = create_publisher<sensor_msgs::msg::PointCloud2>("/livox/filtered_lidar", 10);
 
     }
 
@@ -101,9 +100,7 @@ private:
         // 将接收到的PointCloud2转换为PCL格式
         pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_in(new pcl::PointCloud<pcl::PointXYZ>());
         pcl::PointCloud<pcl::PointXYZ>::Ptr filtered_car_cloud(new pcl::PointCloud<pcl::PointXYZ>());
-        pcl::PointCloud<pcl::PointXYZ>::Ptr filtered_drone_cloud(new pcl::PointCloud<pcl::PointXYZ>());
         sensor_msgs::msg::PointCloud2::SharedPtr car_msg(new sensor_msgs::msg::PointCloud2());
-        sensor_msgs::msg::PointCloud2::SharedPtr drone_msg(new sensor_msgs::msg::PointCloud2());
 
         auto now = get_clock()->now();
 
@@ -125,35 +122,23 @@ private:
         }
 
         pcl::fromROSMsg(*msg, *cloud_in); // then to point cloud format
-        removeOverlap(cloud_in, filtered_car_cloud, filtered_drone_cloud); // then remove the overlap points from cloud_in and add the rest to filtered_car_cloud
+        removeOverlap(cloud_in, filtered_car_cloud); // then remove the overlap points from cloud_in and add the rest to filtered_car_cloud
         pcl::toROSMsg(*filtered_car_cloud, *car_msg);// to ros
-        pcl::toROSMsg(*filtered_drone_cloud, *drone_msg);
 
         if (!use_static_scan_){
             tf2::doTransform(*car_msg, *car_msg, transform_M2L_);// again to livox
-        }
-        if (!use_static_scan_){
-            tf2::doTransform(*drone_msg, *drone_msg, transform_M2L_);
         }
 
         car_msg->header.frame_id = "livox_frame";
         car_msg->header.stamp.sec = msg->header.stamp.sec;
         car_msg->header.stamp.nanosec = msg->header.stamp.nanosec;
 
-        drone_msg->header.frame_id = "livox_frame";
-        drone_msg->header.stamp.sec = msg->header.stamp.sec;
-        drone_msg->header.stamp.nanosec = msg->header.stamp.nanosec;
-        
-        auto cars_and_drones_msg = std::make_unique<radar_msgs::msg::CarsAndDrones>();
-        cars_and_drones_msg->cars_cloud = std::move(*car_msg);
-        cars_and_drones_msg->drones_cloud = std::move(*drone_msg);
-        publisher_->publish(std::move(cars_and_drones_msg));
+        publisher_->publish(*car_msg);
     }
 
     // 过滤场地背景点云 cloud_in:场地坐标系下的最新一帧点云
     void removeOverlap(const pcl::PointCloud<pcl::PointXYZ>::Ptr &cloud_in,
-                       pcl::PointCloud<pcl::PointXYZ>::Ptr &filtered_car_cloud,
-                       pcl::PointCloud<pcl::PointXYZ>::Ptr &filtered_drone_cloud)
+                       pcl::PointCloud<pcl::PointXYZ>::Ptr &filtered_car_cloud)
     {
         std::vector<int> point_idx_search; 
         std::vector<float> point_dist_squared; //the one we use
@@ -161,9 +146,9 @@ private:
         int filtered_count = 0;
 
         auto is_point_outside_field = [] (const pcl::PointXYZ& point)  {
-            return (point.x < 0.5 || point.x > 27.5 || 
-                    point.y < 0.25 || point.y > 14.75 || 
-                    point.z < 0);
+            return (point.x < 0.5 || point.x > 27.5 ||
+                    point.y < 0.25 || point.y > 14.75 ||
+                    point.z > 1.5 || point.z < 0);
         };
         auto is_point_in_base = [] (const pcl::PointXYZ& point)  {
             return (point.x > 1.6 && point.x < 3.2 && point.y > 6.5 && point.y < 8.5) ||
@@ -184,18 +169,6 @@ private:
         auto is_point_in_exchange_station = [] (const pcl::PointXYZ& point)  { 
             return (point.x < 1.5 && point.y < 1.8) || (point.x > 26.5 && point.y > 13.2);
         };
-        auto is_point_in_drone_red = [] (const pcl::PointXYZ& point)  {
-            return (point.x < 16.4 && point.x > 0.5 && point.y > 8.85 && point.y < 13.5 && point.z > 1.4 && point.z < 3 );
-        };
-
-        auto is_point_in_drone_blue = [] (const pcl::PointXYZ& point)  {
-            return (point.x < 27.5 && point.x > 28 - 16.4 && point.y > 1.5 && point.y < 15 - 8.85 && point.z > 1.4 && point.z < 3 );
-        };
-
-        auto is_point_up = [] (const pcl::PointXYZ& point)  {
-            return (point.z > 3);
-        };
-
         auto is_point_in_tech_core = [] (const pcl::PointXYZ& point) {
             return (point.y - point.x < -5.73 && point.y - point.x > -7.27 && 
                     point.y + point.x < 22.96 && point.y + point.x > 20.04);
@@ -206,18 +179,12 @@ private:
             if (!use_static_scan_ && use_outside_filter_) {
                 // 过滤场地外的点
                 if (is_point_outside_field(point_in) || is_point_in_base(point_in) ||
-                    is_point_in_outpost(point_in) || is_point_in_dart_door(point_in) || 
-                    is_point_on_helipad(point_in) || is_point_in_exchange_station(point_in) || 
-                    is_point_in_tech_core(point_in) || is_point_up(point_in)) {
+                    is_point_in_outpost(point_in) || is_point_in_dart_door(point_in) ||
+                    is_point_on_helipad(point_in) || is_point_in_exchange_station(point_in) ||
+                    is_point_in_tech_core(point_in)) {
                     filtered_count++;
                     continue;
                 }
-            }
-
-            // 分类无人机点云
-            if (is_point_in_drone_red(point_in) || is_point_in_drone_blue(point_in)) {
-                filtered_drone_cloud->points.push_back(point_in);
-                continue;
             }
 
             // 过滤map_scan得到的背景点云
@@ -244,7 +211,7 @@ private:
     pcl::KdTreeFLANN<pcl::PointXYZ> kdtree_;
 
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr subscription_;
-    rclcpp::Publisher<radar_msgs::msg::CarsAndDrones>::SharedPtr publisher_;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher_;
 
     std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
     std::shared_ptr<tf2_ros::TransformListener> tf_listener_;

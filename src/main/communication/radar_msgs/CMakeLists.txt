@@ -8,7 +8,6 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(sensor_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
@@ -32,8 +31,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Car.msg"
   "msg/Cars.msg"
 
-  "msg/CarsAndDrones.msg"
-
   "msg/RadarSentryPositionCmd.msg"
   "msg/RadarAllyCombinedData.msg"
   "msg/CombinedData.msg"
@@ -41,7 +38,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AerialCounteredCmd.msg"
   "msg/InteractiveDataCmd.msg"
 
-  DEPENDENCIES std_msgs sensor_msgs
+  DEPENDENCIES std_msgs
 )
 
 ament_package()

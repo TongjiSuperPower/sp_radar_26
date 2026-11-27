@@ -8,7 +8,6 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
-find_package(radar_msgs REQUIRED)
 
 add_executable(pointcloud_debugger
   src/pointcloud_debugger.cpp
@@ -16,7 +15,6 @@ add_executable(pointcloud_debugger
 ament_target_dependencies(pointcloud_debugger
   rclcpp
   sensor_msgs
-  radar_msgs
 )
 install(TARGETS pointcloud_debugger
   DESTINATION lib/${PROJECT_NAME})

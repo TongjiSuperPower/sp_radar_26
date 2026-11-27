@@ -10,21 +10,20 @@ Cluster::Cluster(): Node("cluster_node")
 {
     RCLCPP_INFO(this->get_logger(), "cluster_node start");
 
-    sub_ = this->create_subscription<radar_msgs::msg::CarsAndDrones>(
+    sub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
         "/livox/filtered_lidar", 10,
         std::bind(&Cluster::callback, this, std::placeholders::_1));
-    pub_ = this->create_publisher<radar_msgs::msg::CarsAndDrones>("/livox/clustered_lidar", 10);
+    pub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/livox/clustered_lidar", 10);
 }
 
 
-void Cluster::callback(const radar_msgs::msg::CarsAndDrones::SharedPtr msg)
+void Cluster::callback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
 {
-    auto result = std::make_unique<radar_msgs::msg::CarsAndDrones>();
+    sensor_msgs::msg::PointCloud2 out_cloud;
+    out_cloud.header = msg->header; // 空帧也保留时间戳，方便 locate 做时间同步
+    cluster_cloud(*msg, points_list_, out_cloud, 0.25);
 
-    cluster_cloud(msg->cars_cloud, points_list_, result->cars_cloud, 0.25);
-    cluster_cloud(msg->drones_cloud, points_list_drone_, result->drones_cloud, 1);
-
-    pub_->publish(std::move(result));
+    pub_->publish(out_cloud);
 }
 
 

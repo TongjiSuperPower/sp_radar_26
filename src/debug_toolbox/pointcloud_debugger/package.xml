@@ -3,7 +3,7 @@
 <package format="3">
   <name>pointcloud_debugger</name>
   <version>0.0.0</version>
-  <description>Debug node that splits CarsAndDrones into separate PointCloud2 topics</description>
+  <description>Debug node that forwards the filtered/clustered car point clouds</description>
   <maintainer email="squirtle@todo.todo">squirtle</maintainer>
   <license>TODO: License declaration</license>
 
@@ -11,7 +11,6 @@
 
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
-  <depend>radar_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
